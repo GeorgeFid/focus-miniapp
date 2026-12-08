@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Фокус</title>
+<meta name="claude:search-x" content="Приложение для концентрации: одна задача в центре внимания, большой таймер помидора с кольцом прогресса и режим погружения на весь экран. Есть список задач, парковка отвлекающих мыслей, фоновый шум и статистика фокуса за день и неделю. Похоже на Pomodoro-таймер вроде Forest или Focus To-Do.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: спокойный, собранный, без лишнего — инструмент, а не плакат
+   IDEA: кухонный таймер-помидор: одна вещь, один круг, тиканье до конца
+   PICTURE: большое кольцо таймера с задачей в центре — сам рабочий предмет
+   COLOUR and TYPE: белый / почти чёрный, томатно-красный акцент; Unbounded для цифр, Manrope для текста
+   LAYOUT: таймер сверху крупно, под ним задачи и парковка мыслей, внизу статистика */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121316);--ink:light-dark(#15171c,#eeeef0);--soft:light-dark(#6a6e78,#9a9ea8);--line:light-dark(#e6e6ea,#2a2c32);--card:light-dark(#f5f5f7,#1b1c21);--red:#e8432e;--red2:light-dark(#fde8e4,#3a1d19);--blue:light-dark(#2f6fe0,#7aa6ff);--blue2:light-dark(#e6eefc,#1a2540)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;min-height:44px;border-radius:12px;padding:0 16px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h2{font-size:20px;margin:0 0 12px;font-weight:800}
+.muted{color:var(--soft);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:0}
+header h1{font:700 22px/1 Unbounded,sans-serif;margin:0;display:flex;align-items:center;gap:10px}
+header h1 i{width:14px;height:14px;border-radius:50%;background:var(--red);display:inline-block}
+.keys{font-size:13px;color:var(--soft)}
+@media(hover:none),(max-width:600px){.keys{display:none}}
+.keys kbd{font:600 12px Manrope;border:1px solid var(--line);border-radius:6px;padding:1px 6px;margin:0 2px}
+</style>
+<header class="band">
+  <h1><i></i>Фокус</h1>
+  <div class="keys"><kbd>Пробел</kbd> старт/пауза · <kbd>F</kbd> погружение · <kbd>N</kbd> задача · <kbd>P</kbd> мысль</div>
+</header>
+
+<style>
+.stage{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
+.ringwrap{position:relative;aspect-ratio:1;max-width:520px;width:100%;margin:0 auto}
+.ringwrap svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.ringwrap circle{fill:none;stroke-width:14}
+#track{stroke:var(--line)}#arc{stroke:var(--red);stroke-linecap:round;transition:stroke-dashoffset .4s linear,stroke .3s}
+.mid{position:absolute;inset:16%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px}
+#time{font:700 clamp(52px,11vw,112px)/1 Unbounded,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+#now{font-weight:700;font-size:clamp(16px,2vw,19px);max-width:100%;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#modeLbl{font-size:14px;font-weight:700;color:var(--red)}
+.side{display:flex;flex-direction:column;gap:18px}
+.modes{display:flex;gap:6px;flex-wrap:wrap;background:var(--card);padding:6px;border-radius:16px;width:fit-content}
+.modes button{font-weight:700;font-size:15px}
+.modes button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 3px #0002}
+.ctl{display:flex;gap:10px;flex-wrap:wrap}
+#go{background:var(--red);color:#fff;font-weight:800;font-size:18px;min-width:160px;min-height:56px;border-radius:16px}
+.ghost{background:var(--card);font-weight:700}
+.len{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--soft)}
+.len button{background:var(--card);min-height:40px;padding:0 12px;font-weight:700;color:var(--ink)}
+.len button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.dots{display:flex;gap:6px;align-items:center}
+.dots span{width:12px;height:12px;border-radius:50%;background:var(--line)}
+.dots span.on{background:var(--red)}
+@media(max-width:760px){.stage{grid-template-columns:minmax(0,1fr)}.ringwrap{max-width:380px}.side{align-items:center;text-align:center}.ctl,.len{justify-content:center}}
+</style>
+<section class="band stage" aria-label="Таймер">
+  <div class="ringwrap">
+    <svg viewBox="0 0 200 200" aria-hidden="true"><circle id="track" cx="100" cy="100" r="88"/><circle id="arc" cx="100" cy="100" r="88"/></svg>
+    <div class="mid">
+      <div id="modeLbl">Фокус</div>
+      <div id="time">25:00</div>
+      <div id="now" class="muted">Выберите задачу ниже</div>
+    </div>
+  </div>
+  <div class="side">
+    <div class="modes" role="group" aria-label="Режим">
+      <button data-m="focus" aria-pressed="true">Фокус</button>
+      <button data-m="short" aria-pressed="false">Перерыв</button>
+      <button data-m="long" aria-pressed="false">Длинный</button>
+    </div>
+    <div class="ctl">
+      <button id="go">Начать</button>
+      <button id="reset" class="ghost">Сброс</button>
+      <button id="skip" class="ghost">Дальше →</button>
+      <button id="deep" class="ghost">Погружение</button>
+    </div>
+    <div class="len" id="lens"><span>Длина фокуса:</span></div>
+    <div class="len"><span>Фон:</span><button id="noise" aria-pressed="false">Шум выкл</button><button id="chimeBtn" aria-pressed="true">Звонок вкл</button></div>
+    <div><div class="muted" style="margin-bottom:6px">Сессий до длинного перерыва</div><div class="dots" id="dots"></div></div>
+  </div>
+</section>
+
+<style>
+.cityhead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.cityhead h2{margin:0}
+.city{background:linear-gradient(#0c0f1c,#1a1f36 70%,#262b45);border-radius:20px;overflow-x:auto;scrollbar-width:thin}
+.city svg{display:block;height:270px;width:auto}
+.city .b1{fill:#1b1f2e}.city .b2{fill:#22273a}.city .rf{fill:#171a27}
+.city .off{fill:#2c3146}.city .lit{fill:#f2bd4b}.city .today{fill:#ffe18a}
+.city .pend{animation:flick 1.6s ease-in-out infinite}
+.city .new{animation:on 1.4s ease-out}
+.city rect.lit:hover,.city rect.off:hover{stroke:#fff;stroke-width:1.5}
+@keyframes flick{0%,100%{fill:#3b3a3a}50%{fill:#9a7a35}}
+@keyframes on{0%{fill:#2c3146}30%{fill:#fff6cf}100%{fill:#ffe18a}}
+#cityTip{min-height:22px;margin-top:8px}
+.city.d3{height:clamp(300px,42vw,440px);position:relative;touch-action:none;cursor:grab;overflow:hidden}
+.city.d3:active{cursor:grabbing}
+.city canvas{display:block;width:100%;height:100%}
+.cityhead .r{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#demo{background:var(--card);font-weight:700;font-size:14px;min-height:40px;padding:0 12px}
+#demo[hidden]{display:none}
+</style>
+<section class="band" aria-label="Город">
+  <div class="cityhead"><h2>Ваш город</h2><div class="r"><span class="muted" id="cityStat"></span><button id="demo" hidden>Каким он станет через месяц</button></div></div>
+  <div class="city" id="city"></div>
+  <div class="muted" id="cityTip">Каждая завершённая сессия зажигает окно. Нажмите на окно, чтобы вспомнить, над чем вы работали.</div>
+</section>
+
+<style>
+.cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.add{display:flex;gap:8px;margin-bottom:12px}
+.add input{flex:1;font-size:16px;min-height:48px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:0 14px}
+.add button{background:var(--ink);color:var(--bg);font-weight:800}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.task{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:14px;padding:6px 8px 6px 12px;border:2px solid transparent}
+.task.cur{border-color:var(--red);background:var(--red2)}
+.task .t{flex:1;cursor:pointer;padding:8px 0;overflow-wrap:anywhere}
+.task.done .t{text-decoration:line-through;color:var(--soft)}
+.chk{width:26px;height:26px;min-height:0;padding:0;border-radius:8px;border:2px solid var(--soft);flex:none;display:grid;place-items:center}
+.done .chk{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.pom{font-size:13px;font-weight:700;color:var(--red);white-space:nowrap}
+.x{min-height:36px;padding:0 10px;color:var(--soft);font-size:18px}
+.park{background:var(--blue2);border-radius:20px;padding:18px}
+.park .add button{background:var(--blue);color:#fff}
+.park li{display:flex;gap:8px;align-items:center;background:var(--bg);border-radius:12px;padding:4px 6px 4px 12px}
+.park li span{flex:1;overflow-wrap:anywhere;padding:6px 0}
+.park li button{min-height:36px;padding:0 10px;font-size:13px;font-weight:700;color:var(--blue)}
+.empty{color:var(--soft);font-size:14px;padding:10px 2px}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band cols">
+  <div>
+    <h2>Задачи</h2>
+    <form class="add" id="tForm"><input id="tIn" placeholder="Что нужно сделать?" aria-label="Новая задача" autocomplete="off"><button>Добавить</button></form>
+    <ul id="tasks"></ul>
+    <p class="muted">Нажмите на задачу, чтобы сделать её текущей. Каждый завершённый фокус засчитывается ей 🍅-помидором.</p>
+  </div>
+  <div class="park">
+    <h2>Парковка мыслей</h2>
+    <p class="muted" style="margin-top:-6px">Отвлекло что-то? Запишите и вернитесь к делу. Разберёте в перерыве.</p>
+    <form class="add" id="pForm"><input id="pIn" placeholder="Не забыть…" aria-label="Мысль" autocomplete="off"><button>＋</button></form>
+    <ul id="parked"></ul>
+  </div>
+</section>
+
+<style>
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,2fr);gap:16px;align-items:end;border-top:1px solid var(--line)}
+.stat b{display:block;font:700 clamp(28px,4vw,40px)/1.1 Unbounded,sans-serif;white-space:nowrap}
+.week{display:flex;gap:8px;align-items:end;height:110px}
+.week div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
+.week i{display:block;width:100%;max-width:36px;background:var(--line);border-radius:6px 6px 2px 2px;min-height:4px}
+.week .today i{background:var(--red)}
+.week small{font-size:13px;color:var(--soft)}
+@media(max-width:760px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.weekbox{grid-column:1/-1}}
+</style>
+<section class="band stats" aria-label="Статистика">
+  <div class="stat"><b id="sMin">0</b><span class="muted">минут фокуса сегодня</span></div>
+  <div class="stat"><b id="sSes">0</b><span class="muted">сессий сегодня</span></div>
+  <div class="stat"><b id="sDone">0</b><span class="muted">задач закрыто</span></div>
+  <div class="weekbox"><div class="muted" style="margin-bottom:8px">Минуты фокуса за 7 дней</div><div class="week" id="week"></div></div>
+</section>
+
+<style>
+.backup{border-top:1px solid var(--line)}
+.backup .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.backup .row button,.backup .row label{background:var(--card);font-weight:700;min-height:44px;border-radius:12px;padding:0 16px;display:inline-flex;align-items:center;cursor:pointer}
+.backup .row .main{background:var(--ink);color:var(--bg)}
+.backup label:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+.backup input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+#bkWhen.warn{color:var(--red);font-weight:700}
+#bkText{width:100%;min-height:120px;margin-top:12px;font:13px/1.4 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);resize:vertical}
+.bkbox{margin-top:14px;padding:16px;border-radius:16px;background:var(--card)}
+.bkbox p{margin:0 0 6px}
+.bkbox.err{background:var(--red2)}
+.bkbox .row button:not(.main){background:var(--bg)}
+[hidden]{display:none!important}
+</style>
+<section class="band backup" aria-label="Резервная копия">
+  <h2>Резервная копия</h2>
+  <p class="muted" style="margin:0"><span id="bkIntro">Город, задачи и статистика хранятся только в этом браузере. Сохраните копию, чтобы не потерять их или перенести на другое устройство.</span> <span id="bkWhen"></span></p>
+  <div class="row">
+    <button id="bkSave" class="main" hidden>Скачать копию</button>
+    <button id="bkCopy">Скопировать текстом</button>
+    <label>Восстановить из файла<input type="file" id="bkFile" accept=".json,application/json"></label>
+    <button id="bkPasteBtn">Вставить текст копии</button>
+  </div>
+  <div id="bkPaste" hidden>
+    <textarea id="bkText" aria-label="Текст копии" placeholder="Вставьте сюда текст резервной копии" spellcheck="false"></textarea>
+    <div class="row"><button id="bkCheck" class="main">Проверить и восстановить</button><button id="bkClose">Закрыть</button></div>
+  </div>
+  <div id="bkMsg" class="bkbox" hidden role="status"></div>
+</section>
+
+<style>
+#zen{position:fixed;inset:0;background:#0d0e11;color:#f2f2f4;display:none;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:24px;text-align:center;z-index:9}
+#zen.on{display:flex;animation:fade .5s}
+@keyframes fade{from{opacity:0}}
+#zTask{font:700 clamp(22px,4vw,40px)/1.2 Manrope,sans-serif;max-width:900px;text-wrap:balance}
+#zTime{font:700 clamp(72px,18vw,200px)/1 Unbounded,sans-serif;font-variant-numeric:tabular-nums;color:var(--red)}
+#zBar{width:min(600px,80vw);height:6px;background:#2a2c32;border-radius:3px;overflow:hidden}
+#zBar i{display:block;height:100%;background:var(--red);width:0}
+#zen .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#zen button{background:#22242a;color:#f2f2f4;font-weight:700}
+#zCity svg{height:170px}
+#zCity.d3{height:clamp(180px,28vh,280px);border-radius:16px;overflow:hidden}
+#zPark{display:flex;gap:8px;width:min(520px,90vw)}
+#zPark input{flex:1;min-height:44px;background:#1a1b20;border:1px solid #2a2c32;border-radius:12px;padding:0 12px;color:#f2f2f4}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .3s;z-index:10}
+#toast.on{opacity:1}
+</style>
+<div id="zen" role="dialog" aria-label="Режим погружения">
+  <div class="muted" id="zMode">Фокус</div>
+  <div id="zTask"></div>
+  <div id="zTime">25:00</div>
+  <div id="zBar"><i></i></div>
+  <div class="row"><button id="zGo">Пауза</button><button id="zExit">Выйти (Esc)</button></div>
+  <div id="zCity" class="city" style="width:min(900px,94vw);background:none"></div>
+  <form id="zPark"><input id="zIn" placeholder="Отвлекла мысль? Запишите — и дальше" aria-label="Мысль"><button>＋</button></form>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dayKey=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const KEY='focus-app-v1';
+let S={tasks:[{id:1,t:'Набросать план на неделю',p:0,done:false},{id:2,t:'Ответить на важные письма',p:0,done:false},{id:3,t:'Прочитать 20 страниц',p:0,done:false}],cur:1,parked:[],log:{},doneLog:{},focusLen:25,cycle:0,chime:true};
+const DEF=JSON.stringify(S);
+try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
+let tg=null;try{const w=window.Telegram&&window.Telegram.WebApp;if(w&&w.initData)tg=w}catch(e){}
+const cloudOK=()=>!!(tg&&tg.CloudStorage&&tg.isVersionAtLeast&&tg.isVersionAtLeast('6.9'));
+const hap=k=>{try{const h=tg&&tg.HapticFeedback;if(!h)return;k==='ok'?h.notificationOccurred('success'):k==='warn'?h.notificationOccurred('warning'):h.impactOccurred('light')}catch(e){}};
+let cloudT=null;
+const save=()=>{S.upd=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(cloudOK()){clearTimeout(cloudT);cloudT=setTimeout(cloudPush,1200)}};
+/* облако Telegram: значение до 4096 символов, поэтому JSON режется на части f_0..f_k, их число в f_n */
+function cloudPush(){
+  const cs=tg.CloudStorage,str=JSON.stringify(S),N=3800,parts=[];
+  for(let i=0;i<str.length;i+=N)parts.push(str.slice(i,i+N));
+  cs.getItem('f_n',(e,old)=>{
+    let left=parts.length;
+    parts.forEach((v,i)=>cs.setItem('f_'+i,v,err=>{if(--left===0&&!err){cs.setItem('f_n',String(parts.length),()=>{});
+      const o=+old||0;if(o>parts.length){const ks=[];for(let j=parts.length;j<o;j++)ks.push('f_'+j);cs.removeItems(ks,()=>{})}}}));
+  });
+}
+function cloudPull(){
+  if(!cloudOK())return;const cs=tg.CloudStorage;
+  cs.getItem('f_n',(e,n)=>{
+    n=+n||0;if(e)return;if(!n){if(S.upd)cloudPush();return}
+    const ks=[...Array(n)].map((_,i)=>'f_'+i);
+    cs.getItems(ks,(e2,obj)=>{
+      if(e2||!obj)return;let d;try{d=JSON.parse(ks.map(k=>obj[k]||'').join(''))}catch(_){return}
+      if((d.upd||0)>(S.upd||0)){const c=clean(d);if(!c)return;c.run=d.run;load(c);resume();toast('Данные загружены из облака Telegram')}
+      else if((d.upd||0)<(S.upd||0))cloudPush();
+    });
+  });
+}
+
+const LEN={focus:()=>S.focusLen,short:()=>5,long:()=>15};
+const NAMES={focus:'Фокус',short:'Короткий перерыв',long:'Длинный перерыв'};
+let mode='focus',running=false,endAt=0,remain=S.focusLen*60,total=remain,tick=null;
+
+const arc=$('#arc'),C=2*Math.PI*88;arc.style.strokeDasharray=C;
+const fmt=s=>{s=Math.max(0,Math.ceil(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const curTask=()=>S.tasks.find(t=>t.id===S.cur&&!t.done);
+
+function paint(){
+  const f=total?remain/total:0;
+  arc.style.strokeDashoffset=C*(1-f);
+  arc.style.stroke=mode==='focus'?'var(--red)':'var(--blue)';
+  $('#time').textContent=$('#zTime').textContent=fmt(remain);
+  $('#zTime').style.color=mode==='focus'?'var(--red)':'#7aa6ff';
+  $('#zBar i').style.width=(100*(1-f))+'%';
+  $('#modeLbl').textContent=$('#zMode').textContent=NAMES[mode];
+  $('#modeLbl').style.color=mode==='focus'?'var(--red)':'var(--blue)';
+  const ct=curTask();
+  $('#now').textContent=mode!=='focus'?'Встаньте, подышите, налейте воды':(ct?ct.t:'Выберите задачу ниже');
+  $('#zTask').textContent=mode!=='focus'?'Отдохните — экран можно не трогать':(ct?ct.t:'Просто фокус');
+  $('#go').textContent=running?'Пауза':(remain<total?'Продолжить':'Начать');
+  $('#zGo').textContent=running?'Пауза':'Продолжить';
+  document.title=running?fmt(remain)+' · '+(mode==='focus'?(ct?ct.t:'Фокус'):'Перерыв'):'Фокус';
+  document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
+  $('#dots').innerHTML=[0,1,2,3].map(i=>`<span class="${i<S.cycle%4?'on':''}"></span>`).join('');
+}
+function setMode(m){
+  if(mode==='focus'&&remain>0&&total-remain>=60){S.dark=(S.dark||0)+1;save();toast('Сессия прервана — окно так и не загорелось')}
+  mode=m;stop();remain=total=LEN[m]()*60;if(S.run){S.run=null;save()}paint();renderCity()}
+function start(){if(running)return;ensureAudio();running=true;endAt=Date.now()+remain*1000;S.run={mode,endAt,total};save();hap();tick=setInterval(step,250);noiseOn&&noiseGain&&(noiseGain.gain.value=.12);paint();renderCity()}
+function stop(){running=false;clearInterval(tick);paint();renderCity()}
+
+/* город */
+if(!Array.isArray(S.city))S.city=[];
+let fresh=-1,focusX=0;
+const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const CW=9,CH=12,GX=5,GY=6,PD=8,GROUND=252,H=270;
+function gen(i){
+  const r=rng(i*7919+13),cols=3+Math.floor(r()*4),rows=4+Math.floor(r()*7);
+  const w=PD*2+cols*CW+(cols-1)*GX,h=PD*2+rows*CH+(rows-1)*GY;
+  const order=[...Array(cols*rows).keys()];
+  for(let k=order.length-1;k>0;k--){const j=Math.floor(r()*(k+1));[order[k],order[j]]=[order[j],order[k]]}
+  const rank=[];order.forEach((c,k)=>rank[c]=k);
+  return{cols,rows,w,h,rank,roof:Math.floor(r()*4),tone:r()<.5?'b1':'b2',gap:4+Math.floor(r()*12)};
+}
+function citySVG(){
+  const lit=CD().length,pend=running&&mode==='focus',today=dayKey(),bs=[];
+  let cap=0,i=0,span=24;while(cap<lit+1||span<1500){const b=gen(i++);bs.push(b);cap+=b.cols*b.rows;span+=b.w+b.gap}
+  let x=24,idx=0,body='';
+  for(const b of bs){
+    if(lit>=idx&&lit<idx+b.cols*b.rows)focusX=x+b.w/2;
+    const y=GROUND-b.h;
+    if(b.roof===1)body+=`<rect class="rf" x="${x+b.w/2-1}" y="${y-22}" width="2" height="22"/>`;
+    if(b.roof===2)body+=`<rect class="rf" x="${x+8}" y="${y-12}" width="${b.w-16}" height="12"/>`;
+    if(b.roof===3)body+=`<rect class="rf" x="${x+b.w-22}" y="${y-14}" width="14" height="14" rx="3"/>`;
+    body+=`<rect class="${b.tone}" x="${x}" y="${y}" width="${b.w}" height="${b.h}"/>`;
+    for(let c=0;c<b.cols*b.rows;c++){
+      const n=idx+b.rank[c],cx=x+PD+(c%b.cols)*(CW+GX),cy=y+PD+Math.floor(c/b.cols)*(CH+GY);
+      let cls='off',tip='';
+      if(n<lit){const w=CD()[n];cls='lit'+(w.d===today?' today':'')+(n===fresh?' new':'');tip=` data-n="${n}"`}
+      else if(n===lit&&pend)cls='off pend';
+      body+=`<rect class="${cls}" x="${cx}" y="${cy}" width="${CW}" height="${CH}" rx="1.5"${tip}/>`;
+    }
+    idx+=b.cols*b.rows;x+=b.w+b.gap;
+  }
+  const W=x+24,sr=rng(7);let stars='';
+  for(let k=0;k<W/22;k++)stars+=`<circle cx="${(sr()*W).toFixed(1)}" cy="${(sr()*150).toFixed(1)}" r="${(sr()*1.1+.3).toFixed(2)}" fill="#fff" opacity="${(sr()*.6+.2).toFixed(2)}"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Ночной город: горит окон ${lit}">${stars}<circle cx="${W-70}" cy="48" r="18" fill="#f3efe0"/><circle cx="${W-62}" cy="43" r="17" fill="#141830"/>${body}<rect x="0" y="${GROUND}" width="${W}" height="${H-GROUND}" fill="#10121c"/></svg>`;
+}
+function renderCity2D(){
+  const svg=citySVG();
+  for(const id of ['#city','#zCity']){const el=$(id);el.innerHTML=svg;const s=el.querySelector('svg'),k=s.clientHeight/H;el.scrollLeft=Math.max(0,focusX*k-el.clientWidth*.6)}
+  fresh=-1;
+}
+const words=(k,a,b,c)=>{const m=k%10,h=k%100;return m===1&&h!==11?a:m>=2&&m<=4&&(h<10||h>=20)?b:c};
+function cityStat(){
+  const n=CD().length,t=CD().filter(w=>w.d===dayKey()).length;
+  $('#cityStat').textContent=(demo?'Пример: ':'')+`горит ${n} ${words(n,'окно','окна','окон')} · сегодня +${t}`+(!demo&&S.dark?` · не зажглось ${S.dark}`:'');
+}
+const tipFor=n=>{const w=CD()[n],[y,mo,d]=w.d.split('-');$('#cityTip').textContent=`Окно №${n+1}: «${w.t}» — ${+d}.${mo}.${y}, ${Math.round(w.m)} мин`};
+$('#city').onclick=e=>{
+  if(C3)return;
+  const n=e.target.dataset&&e.target.dataset.n;
+  if(n===undefined){if(e.target.classList&&e.target.classList.contains('off'))$('#cityTip').textContent='Это окно ещё ждёт своей сессии.';return}
+  tipFor(+n);
+};
+
+/* пример города через месяц (не сохраняется) */
+let demo=null;
+function CD(){return demo||S.city}
+function makeDemo(){
+  const ts=['Набросать план на неделю','Отчёт по проекту','Английский','Прочитать 20 страниц','Дизайн главной','Ответить на письма'],r=rng(42),out=[];
+  for(let i=29;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const n=2+Math.floor(r()*6);for(let j=0;j<n;j++)out.push({t:ts[Math.floor(r()*ts.length)],d:dayKey(d),m:25})}
+  return out;
+}
+
+/* объёмный город */
+let C3=null;
+function init3D(){
+  const T=THREE,R=new T.WebGLRenderer({antialias:true});
+  if(!R.getContext())throw new Error('no webgl');
+  R.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+  const cv=R.domElement,scene=new T.Scene(),BG='#0c0f1c';
+  scene.background=new T.Color(BG);scene.fog=new T.FogExp2(BG,.011);
+  const cam=new T.PerspectiveCamera(38,1,.1,600);
+  scene.add(new T.HemisphereLight('#6a7bc0','#080a12',.95));
+  const moonL=new T.DirectionalLight('#d4dcff',.6);moonL.position.set(-40,60,25);scene.add(moonL);
+  const sr=rng(99),sp=[];
+  for(let i=0;i<700;i++){const th=sr()*Math.PI*2,ph=sr()*Math.PI*.42;sp.push(250*Math.sin(ph)*Math.cos(th),250*Math.cos(ph),250*Math.sin(ph)*Math.sin(th))}
+  const sg=new T.BufferGeometry();sg.setAttribute('position',new T.Float32BufferAttribute(sp,3));
+  scene.add(new T.Points(sg,new T.PointsMaterial({color:'#ffffff',size:1.1,fog:false,transparent:true,opacity:.75})));
+  const moon=new T.Mesh(new T.SphereGeometry(7,24,16),new T.MeshBasicMaterial({color:'#f3efe0',fog:false}));moon.position.set(-120,95,-170);scene.add(moon);
+  const ground=new T.Mesh(new T.PlaneGeometry(800,800),new T.MeshLambertMaterial({color:'#0d0f18'}));ground.rotation.x=-Math.PI/2;scene.add(ground);
+  const M={b:['#1c2031','#22273b','#282e45'].map(c=>new T.MeshLambertMaterial({color:c})),roof:new T.MeshLambertMaterial({color:'#161a28'}),
+    plate:new T.MeshLambertMaterial({color:'#151826'}),win:new T.MeshBasicMaterial({color:'#ffffff'}),ghost:new T.LineBasicMaterial({color:'#4a5280',transparent:true,opacity:.7}),
+    lamp:new T.PointsMaterial({color:'#ffcf73',size:.5})};
+  const winGeo=new T.PlaneGeometry(.5,.62);
+  const COL={off:new T.Color('#262b3e'),lit:new T.Color('#f2bd4b'),today:new T.Color('#ffe18a'),flash:new T.Color('#fff8e0'),pend:new T.Color('#9a7a35')};
+  const P=8,city=new T.Group();scene.add(city);
+  let winMesh=null,winInfo=[],pendId=-1,freshId=-1,freshT=0,extent=P,topY=6;
+  function spiral(n){const out=[[0,0]];for(let g=1;out.length<n;g++){const ring=[];for(let x=-g;x<=g;x++)for(let z=-g;z<=g;z++)if(Math.max(Math.abs(x),Math.abs(z))===g)ring.push([x,z]);ring.sort((a,b)=>Math.atan2(a[1],a[0])-Math.atan2(b[1],b[0]));out.push(...ring)}return out.slice(0,n)}
+  function bgen(i){const r=rng(i*977+5),cw=1+Math.floor(r()*3),cd=1+Math.floor(r()*2),fl=Math.min(16,2+Math.floor(i/3)+Math.floor(r()*3));return{cw,cd,fl,w:cw*1.1+.7,d:cd*1.1+.7,h:fl+.6,roof:r(),tone:Math.floor(r()*3),cap:2*(cw+cd)*fl,i}}
+  function build(){
+    city.traverse(o=>{if(o.geometry&&o.geometry!==winGeo)o.geometry.dispose()});city.clear();
+    const data=CD(),lit=data.length,pend=running&&mode==='focus',today=dayKey(),bs=[];
+    let cap=0;while(cap<lit+1){const b=bgen(bs.length);bs.push(b);cap+=b.cap}
+    const plots=spiral(Math.max(bs.length+5,9));
+    const plateGeo=new T.BoxGeometry(P-2,.12,P-2),lp=[];
+    plots.forEach(([x,z])=>{const m=new T.Mesh(plateGeo,M.plate);m.position.set(x*P,.06,z*P);city.add(m);
+      for(const[a,c]of[[-1,-1],[1,-1],[-1,1],[1,1]])lp.push(x*P+a*(P/2-.6),.9,z*P+c*(P/2-.6))});
+    const lg=new T.BufferGeometry();lg.setAttribute('position',new T.Float32BufferAttribute(lp,3));city.add(new T.Points(lg,M.lamp));
+    extent=Math.max(...plots.map(([x,z])=>Math.max(Math.abs(x),Math.abs(z))))*P+P;topY=Math.max(...bs.map(b=>b.h));
+    winMesh=new T.InstancedMesh(winGeo,M.win,cap);winInfo=new Array(cap);pendId=freshId=-1;
+    const dm=new T.Object3D();let idx=0,id=0;
+    bs.forEach((b,k)=>{
+      const[px,pz]=plots[k],ox=px*P,oz=pz*P;
+      const body=new T.Mesh(new T.BoxGeometry(b.w,b.h,b.d),M.b[b.tone]);body.position.set(ox,b.h/2,oz);city.add(body);
+      if(b.roof>.55){const t=new T.Mesh(new T.BoxGeometry(b.w*.45,.9,b.d*.45),M.roof);t.position.set(ox,b.h+.45,oz);city.add(t)}
+      else if(b.roof<.2){const t=new T.Mesh(new T.CylinderGeometry(.06,.06,3),M.roof);t.position.set(ox,b.h+1.5,oz);city.add(t)}
+      const cells=[];for(let f=0;f<4;f++){const cols=f%2?b.cd:b.cw;for(let c=0;c<cols;c++)for(let y=0;y<b.fl;y++)cells.push([f,c,y,cols])}
+      const r=rng(b.i*31+7),order=cells.map((_,j)=>j);for(let j=order.length-1;j>0;j--){const q=Math.floor(r()*(j+1));[order[j],order[q]]=[order[q],order[j]]}
+      const rank=[];order.forEach((c,j)=>rank[c]=j);
+      cells.forEach(([f,c,y,cols],j)=>{
+        const s=-(cols-1)*1.1/2+c*1.1,yy=.85+y;
+        if(f===0){dm.position.set(ox+s,yy,oz+b.d/2+.02);dm.rotation.set(0,0,0)}
+        if(f===1){dm.position.set(ox+b.w/2+.02,yy,oz-s);dm.rotation.set(0,Math.PI/2,0)}
+        if(f===2){dm.position.set(ox-s,yy,oz-b.d/2-.02);dm.rotation.set(0,Math.PI,0)}
+        if(f===3){dm.position.set(ox-b.w/2-.02,yy,oz+s);dm.rotation.set(0,-Math.PI/2,0)}
+        dm.updateMatrix();winMesh.setMatrixAt(id,dm.matrix);
+        const n=idx+rank[j];winInfo[id]=n;
+        winMesh.setColorAt(id,n<lit?(data[n].d===today?COL.today:COL.lit):COL.off);
+        if(n===lit&&pend)pendId=id;if(n===fresh&&n<lit){freshId=id;freshT=performance.now()}
+        id++;
+      });
+      idx+=b.cap;
+    });
+    winMesh.instanceMatrix.needsUpdate=true;if(winMesh.instanceColor)winMesh.instanceColor.needsUpdate=true;city.add(winMesh);
+    const nb=bgen(bs.length),[gx,gz]=plots[bs.length],gb=new T.BoxGeometry(nb.w,nb.h,nb.d);
+    const ghost=new T.LineSegments(new T.EdgesGeometry(gb),M.ghost);gb.dispose();ghost.position.set(gx*P,nb.h/2,gz*P);city.add(ghost);
+    fresh=-1;
+  }
+  let th=.75,ph=1.02,zoom=1,auto=!matchMedia('(prefers-reduced-motion: reduce)').matches,idle=0;
+  function place(){const d=Math.max(20,extent*1.9)*zoom,ty=Math.min(topY*.35,8);cam.position.set(d*Math.sin(ph)*Math.sin(th),ty+d*Math.cos(ph),d*Math.sin(ph)*Math.cos(th));cam.lookAt(0,ty,0)}
+  function resize(){const p=cv.parentElement;if(!p)return;const w=p.clientWidth,h=p.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+  const pts=new Map();let moved=0,pinch=0;
+  cv.addEventListener('pointerdown',e=>{pts.set(e.pointerId,[e.clientX,e.clientY]);moved=0;idle=performance.now();try{cv.setPointerCapture(e.pointerId)}catch(_){}});
+  cv.addEventListener('pointermove',e=>{
+    if(!pts.has(e.pointerId))return;const[px,py]=pts.get(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);idle=performance.now();
+    if(pts.size===2){const[a,b]=[...pts.values()],dd=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)zoom=Math.min(2.4,Math.max(.35,zoom*pinch/dd));pinch=dd;return}
+    const dx=e.clientX-px,dy=e.clientY-py;moved+=Math.abs(dx)+Math.abs(dy);th-=dx*.008;ph=Math.min(1.42,Math.max(.25,ph-dy*.006));
+  });
+  const up=e=>{
+    if(pts.size===1&&moved<6){
+      const rc=cv.getBoundingClientRect(),v=new T.Vector2((e.clientX-rc.left)/rc.width*2-1,-(e.clientY-rc.top)/rc.height*2+1),ray=new T.Raycaster();ray.setFromCamera(v,cam);
+      const hit=winMesh&&ray.intersectObject(winMesh)[0];
+      if(hit&&hit.instanceId!==undefined){const n=winInfo[hit.instanceId];if(n<CD().length)tipFor(n);else $('#cityTip').textContent='Это окно ещё ждёт своей сессии.'}
+    }
+    pts.delete(e.pointerId);if(pts.size<2)pinch=0;
+  };
+  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',e=>{pts.delete(e.pointerId);pinch=0});
+  cv.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.min(2.4,Math.max(.35,zoom*Math.exp(e.deltaY*.001)));idle=performance.now()},{passive:false});
+  const tmp=new T.Color();
+  function loop(t){
+    requestAnimationFrame(loop);
+    if(auto&&!pts.size&&t-idle>2500)th+=.0018;
+    if(winMesh){
+      if(pendId>=0){winMesh.setColorAt(pendId,tmp.copy(COL.off).lerp(COL.pend,(Math.sin(t/260)+1)/2));winMesh.instanceColor.needsUpdate=true}
+      if(freshId>=0){const k=Math.min(1,(t-freshT)/1600);winMesh.setColorAt(freshId,tmp.copy(COL.flash).lerp(COL.today,k));winMesh.instanceColor.needsUpdate=true;if(k>=1)freshId=-1}
+    }
+    place();R.render(scene,cam);
+  }
+  const ro=new ResizeObserver(resize);ro.observe($('#city'));ro.observe($('#zCity'));
+  $('#city').appendChild(cv);resize();requestAnimationFrame(loop);
+  return{build,resize,cv};
+}
+try{if(window.THREE){C3=init3D();$('#city').classList.add('d3');$('#zCity').classList.add('d3');$('#demo').hidden=false;
+  $('#cityTip').textContent='Каждая завершённая сессия зажигает окно. Тяните, чтобы повернуть город, колесом или щипком — приблизить. Нажмите на окно, чтобы вспомнить, над чем работали.'}}catch(e){C3=null}
+$('#demo').onclick=()=>{demo=demo?null:makeDemo();$('#demo').textContent=demo?'Вернуться к моему городу':'Каким он станет через месяц';renderCity()};
+function renderCity(){cityStat();if(C3)C3.build();else renderCity2D()}
+function step(){remain=(endAt-Date.now())/1000;if(remain<=0){remain=0;finish()}paint()}
+function finish(){
+  stop();chime();hap('ok');
+  if(mode==='focus'){
+    const k=dayKey();S.log[k]=(S.log[k]||0)+total/60;S.cycle++;S.sesLog=S.sesLog||{};S.sesLog[k]=(S.sesLog[k]||0)+1;
+    const ct=curTask();if(ct)ct.p++;
+    S.city.push({t:ct?ct.t:'Просто фокус',d:k,m:total/60});fresh=S.city.length-1;
+    save();renderTasks();renderStats();
+    toast('В городе зажглось новое окно ✦');
+    setMode(S.cycle%4===0?'long':'short');
+  }else{toast('Перерыв окончен. Назад к делу');setMode('focus')}
+}
+function pause(){stop();S.run={mode,remain,total,paused:1};save();hap()}
+const toggle=()=>running?pause():start();
+/* продолжить сессию после закрытия приложения */
+function resume(){
+  const r=S.run;if(!r||!LEN[r.mode]||!(r.total>0))return;
+  mode=r.mode;total=r.total;
+  if(r.paused){remain=Math.min(total,Math.max(0,r.remain||0));paint();renderCity();return}
+  remain=(r.endAt-Date.now())/1000;
+  if(remain<=0){const f=mode==='focus';remain=0;finish();if(f)toast('Пока вас не было, сессия завершилась — окно зажглось ✦')}
+  else{running=true;endAt=r.endAt;clearInterval(tick);tick=setInterval(step,250);paint();renderCity()}
+}
+
+/* аудио */
+let ac=null,noiseGain=null,noiseOn=false;
+function ensureAudio(){try{if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)()}if(ac.state==='suspended')ac.resume()}catch(e){}}
+function chime(){if(!S.chime||!ac)return;try{[0,.18,.36].forEach((d,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=[660,880,990][i];o.type='sine';g.gain.setValueAtTime(0,ac.currentTime+d);g.gain.linearRampToValueAtTime(.25,ac.currentTime+d+.02);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d+.9);o.connect(g).connect(ac.destination);o.start(ac.currentTime+d);o.stop(ac.currentTime+d+1)})}catch(e){}}
+function startNoise(){
+  ensureAudio();if(!ac)return;
+  const len=ac.sampleRate*4,buf=ac.createBuffer(1,len,ac.sampleRate),d=buf.getChannelData(0);let last=0;
+  for(let i=0;i<len;i++){const w=Math.random()*2-1;last=(last+.02*w)/1.02;d[i]=last*3.5}
+  const src=ac.createBufferSource();src.buffer=buf;src.loop=true;noiseGain=ac.createGain();noiseGain.gain.value=.12;
+  src.connect(noiseGain).connect(ac.destination);src.start();startNoise.src=src;
+}
+$('#noise').onclick=e=>{noiseOn=!noiseOn;if(noiseOn)startNoise();else{try{startNoise.src.stop()}catch(_){}}e.target.textContent=noiseOn?'Шум вкл':'Шум выкл';e.target.setAttribute('aria-pressed',noiseOn)};
+$('#chimeBtn').onclick=e=>{S.chime=!S.chime;ensureAudio();save();e.target.textContent=S.chime?'Звонок вкл':'Звонок выкл';e.target.setAttribute('aria-pressed',S.chime)};
+$('#chimeBtn').textContent=S.chime?'Звонок вкл':'Звонок выкл';$('#chimeBtn').setAttribute('aria-pressed',S.chime);
+
+/* длины */
+$('#lens').insertAdjacentHTML('beforeend',[15,25,50,90].map(n=>`<button data-n="${n}" aria-pressed="${n===S.focusLen}">${n} мин</button>`).join(''));
+$('#lens').onclick=e=>{const n=+e.target.dataset.n;if(!n)return;S.focusLen=n;save();document.querySelectorAll('#lens button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===n));if(mode==='focus')setMode('focus')};
+
+/* задачи */
+function renderTasks(){
+  const list=[...S.tasks].sort((a,b)=>a.done-b.done);
+  $('#tasks').innerHTML=list.length?list.map(t=>`<li class="task ${t.done?'done':''} ${t.id===S.cur&&!t.done?'cur':''}" data-id="${t.id}">
+    <button class="chk" data-a="done" aria-label="Готово">${t.done?'✓':''}</button>
+    <span class="t" data-a="pick" tabindex="0">${esc(t.t)}</span>
+    <span class="pom">${t.p?'🍅×'+t.p:''}</span>
+    <button class="x" data-a="del" aria-label="Удалить">×</button></li>`).join(''):'<li class="empty">Пока пусто. Добавьте одно дело, с которого начнёте.</li>';
+}
+$('#tasks').onclick=e=>{
+  const a=e.target.closest('[data-a]');if(!a)return;const id=+a.closest('li').dataset.id,t=S.tasks.find(x=>x.id===id);
+  if(a.dataset.a==='pick'&&!t.done){S.cur=id}
+  if(a.dataset.a==='done'){t.done=!t.done;const k=dayKey();S.doneLog[k]=(S.doneLog[k]||0)+(t.done?1:-1);if(t.done){hap('ok');toast('Готово! Одним делом меньше');if(S.cur===id){const n=S.tasks.find(x=>!x.done);S.cur=n?n.id:null}}}
+  if(a.dataset.a==='del'){S.tasks=S.tasks.filter(x=>x.id!==id);if(S.cur===id)S.cur=null}
+  save();renderTasks();renderStats();paint();
+};
+$('#tasks').onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset.a==='pick')e.target.click()};
+$('#tForm').onsubmit=e=>{e.preventDefault();const v=$('#tIn').value.trim();if(!v)return;const id=Date.now();S.tasks.push({id,t:v,p:0,done:false});if(!curTask())S.cur=id;$('#tIn').value='';save();renderTasks();paint()};
+
+/* парковка */
+function renderPark(){
+  $('#parked').innerHTML=S.parked.length?S.parked.map((p,i)=>`<li><span>${esc(p)}</span><button data-i="${i}" data-a="task">В задачи</button><button data-i="${i}" data-a="rm" aria-label="Убрать">×</button></li>`).join(''):'<li class="empty" style="background:none">Голова свободна.</li>';
+}
+$('#parked').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i,[v]=S.parked.splice(i,1);if(b.dataset.a==='task'){S.tasks.push({id:Date.now(),t:v,p:0,done:false});renderTasks()}save();renderPark()};
+const park=v=>{v=v.trim();if(!v)return;S.parked.unshift(v);save();renderPark();toast('Записано. Возвращайтесь к делу')};
+$('#pForm').onsubmit=e=>{e.preventDefault();park($('#pIn').value);$('#pIn').value=''};
+$('#zPark').onsubmit=e=>{e.preventDefault();park($('#zIn').value);$('#zIn').value='';$('#zIn').blur()};
+
+/* статистика */
+function renderStats(){
+  const k=dayKey();$('#sMin').textContent=Math.round(S.log[k]||0);
+  $('#sSes').textContent=(S.sesLog||{})[k]||0;
+  $('#sDone').textContent=Math.max(0,S.doneLog[k]||0);
+  const days=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return d});
+  const vals=days.map(d=>S.log[dayKey(d)]||0),mx=Math.max(30,...vals);
+  const wd=['вс','пн','вт','ср','чт','пт','сб'];
+  $('#week').innerHTML=days.map((d,i)=>`<div class="${i===6?'today':''}" title="${Math.round(vals[i])} мин"><small>${Math.round(vals[i])||''}</small><i style="height:${Math.max(4,vals[i]/mx*80)}px"></i><small>${wd[d.getDay()]}</small></div>`).join('');
+}
+
+/* погружение */
+const zen=v=>{$('#zen').classList.toggle('on',v);if(C3){(v?$('#zCity'):$('#city')).appendChild(C3.cv);requestAnimationFrame(C3.resize)}if(tg&&tg.BackButton){v?tg.BackButton.show():tg.BackButton.hide()}else if(v){try{document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}}else if(document.fullscreenElement){document.exitFullscreen().catch(()=>{})}};
+$('#deep').onclick=()=>{zen(true);start()};
+$('#zExit').onclick=()=>zen(false);
+$('#zGo').onclick=toggle;
+$('#go').onclick=toggle;
+$('#reset').onclick=()=>setMode(mode);
+$('#skip').onclick=()=>{if(mode==='focus')setMode(S.cycle%4===3?'long':'short');else setMode('focus')};
+document.querySelectorAll('.modes button').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
+
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2400)}
+
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('input,textarea'))return;
+  if(e.code==='Space'){e.preventDefault();toggle()}
+  else if(e.key==='f'||e.key==='F'||e.key==='а'||e.key==='А'){zen(!$('#zen').classList.contains('on'))}
+  else if(e.key==='Escape')zen(false);
+  else if(e.key==='n'||e.key==='т'){e.preventDefault();$('#tIn').focus()}
+  else if(e.key==='p'||e.key==='з'){e.preventDefault();($('#zen').classList.contains('on')?$('#zIn'):$('#pIn')).focus()}
+});
+document.addEventListener('visibilitychange',()=>{if(running)step()});
+
+/* резервная копия */
+const fmtDay=k=>{const[y,m,d]=k.split('-');return `${+d}.${m}.${y}`};
+const daysSince=k=>{const[y,m,d]=k.split('-').map(Number);return Math.round((new Date().setHours(0,0,0,0)-new Date(y,m-1,d))/864e5)};
+function bkWhen(){
+  const el=$('#bkWhen'),k=S.lastBackup;
+  if(!k){el.textContent=S.city.length?'Копий ещё не было.':'';el.classList.toggle('warn',S.city.length>=5);return}
+  const n=daysSince(k);el.textContent=`Последняя копия: ${n<=0?'сегодня':fmtDay(k)}.`;el.classList.toggle('warn',n>7&&S.city.length>0);
+}
+const backupText=()=>JSON.stringify({app:'focus',v:1,saved:dayKey(),data:Object.assign({},S,{lastBackup:dayKey()})});
+const markSaved=()=>{S.lastBackup=dayKey();save();bkWhen()};
+function msg(html,err){const b=$('#bkMsg');b.innerHTML=html;b.classList.toggle('err',!!err);b.hidden=false}
+let dl=null;
+(async()=>{try{dl=window.claude&&await window.claude.use('downloads')}catch(e){dl=null}if(dl)$('#bkSave').hidden=false})();
+$('#bkSave').onclick=async()=>{
+  try{await dl.save({filename:`focus-backup-${dayKey()}.json`,data:backupText()});markSaved();toast('Копия сохранена')}
+  catch(e){const c=e&&e.code;if(c==='declined')return;
+    if(c==='rate_limited')toast('Подождите секунду и попробуйте снова');
+    else{$('#bkSave').hidden=true;toast('Скачивание здесь недоступно — скопируйте текстом')}}
+};
+$('#bkCopy').onclick=async()=>{
+  const t=backupText();
+  try{await navigator.clipboard.writeText(t);markSaved();toast('Копия в буфере обмена. Вставьте её в заметку или письмо себе')}
+  catch(e){$('#bkPaste').hidden=false;$('#bkText').value=t;$('#bkText').select();msg('<p>Не получилось скопировать автоматически. Текст копии выделен в поле выше — скопируйте его вручную (Ctrl+C / ⌘C).</p>')}
+};
+$('#bkPasteBtn').onclick=()=>{$('#bkPaste').hidden=false;$('#bkText').value='';$('#bkText').focus()};
+$('#bkClose').onclick=()=>{$('#bkPaste').hidden=true;$('#bkMsg').hidden=true};
+$('#bkFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{prepare(await f.text())}catch(_){msg('<p>Не удалось прочитать файл.</p>',1)}};
+$('#bkCheck').onclick=()=>prepare($('#bkText').value);
+
+function clean(d){
+  if(!d||typeof d!=='object')return null;
+  const isDay=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s);
+  const nums=o=>{const r={};if(o&&typeof o==='object')for(const k in o)if(isDay(k)&&isFinite(o[k]))r[k]=+o[k];return r};
+  const tasks=Array.isArray(d.tasks)?d.tasks.filter(t=>t&&typeof t.t==='string').map((t,i)=>({id:isFinite(t.id)?+t.id:Date.now()+i,t:t.t.slice(0,500),p:isFinite(t.p)?+t.p:0,done:!!t.done})):null;
+  const city=Array.isArray(d.city)?d.city.filter(w=>w&&typeof w.t==='string'&&isDay(w.d)).map(w=>({t:w.t.slice(0,500),d:w.d,m:isFinite(w.m)?+w.m:25})):null;
+  if(!tasks&&!city)return null;
+  return{tasks:tasks||[],city:city||[],cur:isFinite(d.cur)?+d.cur:null,parked:Array.isArray(d.parked)?d.parked.filter(p=>typeof p==='string'):[],
+    log:nums(d.log),sesLog:nums(d.sesLog),doneLog:nums(d.doneLog),dark:isFinite(d.dark)?+d.dark:0,
+    focusLen:[15,25,50,90].includes(+d.focusLen)?+d.focusLen:25,cycle:isFinite(d.cycle)?+d.cycle:0,chime:d.chime!==false,lastBackup:isDay(d.lastBackup)?d.lastBackup:undefined};
+}
+let pending=null,undoS=null;
+function prepare(text){
+  let o;try{o=JSON.parse(text.trim())}catch(e){msg('<p>Это не похоже на копию «Фокуса»: текст не читается. Проверьте, что скопировали его целиком.</p>',1);return}
+  const d=clean(o&&o.app==='focus'?o.data:o);
+  if(!d){msg('<p>В этом тексте нет данных «Фокуса».</p>',1);return}
+  pending=d;
+  const when=o&&typeof o.saved==='string'&&/^\d{4}-\d\d-\d\d$/.test(o.saved)?' от '+fmtDay(o.saved):'';
+  msg(`<p><b>Копия${esc(when)}:</b> ${d.city.length} ${words(d.city.length,'окно','окна','окон')}, ${d.tasks.length} ${words(d.tasks.length,'задача','задачи','задач')}.</p>
+    <p><b>Сейчас:</b> ${S.city.length} ${words(S.city.length,'окно','окна','окон')}, ${S.tasks.length} ${words(S.tasks.length,'задача','задачи','задач')}.</p>
+    <p class="muted">Текущие данные будут заменены копией. Если передумаете — сразу после восстановления можно будет вернуть как было.</p>
+    <div class="row"><button id="bkDo" class="main">Восстановить</button><button id="bkNo">Отмена</button></div>`);
+  $('#bkDo').onclick=apply;$('#bkNo').onclick=()=>{pending=null;$('#bkMsg').hidden=true};
+}
+function load(obj){
+  stop();demo=null;$('#demo').textContent='Каким он станет через месяц';
+  S=Object.assign(JSON.parse(DEF),obj);save();
+  document.querySelectorAll('#lens button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===S.focusLen));
+  $('#chimeBtn').textContent=S.chime?'Звонок вкл':'Звонок выкл';$('#chimeBtn').setAttribute('aria-pressed',S.chime);
+  mode='focus';remain=total=LEN.focus()*60;
+  renderTasks();renderPark();renderStats();paint();renderCity();bkWhen();
+}
+function apply(){
+  if(!pending)return;undoS=JSON.parse(JSON.stringify(S));load(pending);pending=null;$('#bkPaste').hidden=true;
+  msg(`<p><b>Готово.</b> Город и задачи восстановлены.</p><div class="row"><button id="bkUndo">Вернуть как было</button></div>`);
+  $('#bkUndo').onclick=()=>{if(!undoS)return;load(undoS);undoS=null;msg('<p>Вернули данные, которые были до восстановления.</p>')};
+}
+
+remain=total=LEN.focus()*60;bkWhen();
+/* Telegram: тема, кнопка «назад», жесты */
+function tgTheme(){
+  if(!tg)return;const p=tg.themeParams||{},r=document.documentElement;
+  r.dataset.theme=tg.colorScheme==='dark'?'dark':'light';
+  const m={bg_color:'--bg',text_color:'--ink',hint_color:'--soft',secondary_bg_color:'--card'};
+  for(const k in m){if(p[k]&&/^#[0-9a-f]{3,8}$/i.test(p[k]))r.style.setProperty(m[k],p[k]);else r.style.removeProperty(m[k])}
+  try{tg.setHeaderColor(p.bg_color||(tg.colorScheme==='dark'?'#121316':'#ffffff'));tg.setBackgroundColor(p.bg_color||(tg.colorScheme==='dark'?'#121316':'#ffffff'))}catch(e){}
+}
+if(tg){
+  try{tg.ready();tg.expand()}catch(e){}
+  try{tg.isVersionAtLeast('7.7')&&tg.disableVerticalSwipes()}catch(e){}
+  tgTheme();try{tg.onEvent('themeChanged',tgTheme);tg.onEvent('activated',()=>{if(running)step()})}catch(e){}
+  try{tg.BackButton.onClick(()=>zen(false))}catch(e){}
+  document.body.classList.add('in-tg');
+  if(cloudOK())$('#bkIntro').textContent='Город, задачи и статистика сохраняются в облаке Telegram и одинаковы на всех ваших устройствах. Копия пригодится, чтобы перенести данные из веб-версии.';
+}
+renderTasks();renderPark();renderStats();paint();renderCity();
+resume();cloudPull();
+}
+</script>
+</body>
+</html>
