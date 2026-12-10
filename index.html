@@ -1021,13 +1021,15 @@ resume();sync();setInterval(()=>{if(!document.hidden)sync()},60000);
 /* Следит за идущей сессией (S.run) только на чтение — через localStorage['focus-app-v1'],
    код и данные «Фокуса» не меняет. Сервер: Cloudflare Worker focus-check, POST /notify.
    Запуск или продолжение → «напиши в конце» (сервер ждёт ещё 20 с после конца).
-   Пауза, сброс, пропуск → «отмена». Сессия закончилась при открытом экране → «отмена»
-   (звонок уже прозвучал); при свёрнутом — ничего не делаем, бот напишет. */
+   Пауза, сброс, пропуск → «отмена». Сессия закончилась, когда человек смотрит на «Фокус» → «отмена»
+   (звонок уже прозвучал); если Telegram свёрнут, скрыт или не в фокусе — ничего не делаем, бот напишет.
+   v11: на компьютере свёрнутый Telegram не всегда скрывает страницу, поэтому учитываем и фокус окна. */
 (function(){
   var tg; try{tg=window.Telegram&&window.Telegram.WebApp}catch(e){}
   if(!tg||!tg.initData)return;
   var API='https://focus-check.goshahock77.workers.dev/notify', KEY='focus-app-v1', ASK='focus-notify-v1';
-  var last=null, writeOK=null;
+  var last=null, writeOK=null, inactive=false;
+  function away(){var f=true;try{f=document.hasFocus()}catch(e){}return document.hidden||inactive||!f}
   try{var u=tg.initDataUnsafe&&tg.initDataUnsafe.user;writeOK=!!(u&&u.allows_write_to_pm)}catch(e){}
 
   function run(){
@@ -1058,7 +1060,7 @@ resume();sync();setInterval(()=>{if(!document.hidden)sync()},60000);
     var prev=last===null?null:prevRun; last=k; prevRun=r;
     if(r&&!r.paused&&r.endAt>Date.now()){withWrite(function(){post({action:'set',sid:r.sid,mode:r.mode,endAt:r.endAt})});return}
     if(!prev||prev.paused||prev.sid===(r&&r.sid)&&r&&!r.paused)return;
-    if(!prev.paused&&prev.endAt<=Date.now()+1500&&document.hidden)return; // закончилась в фоне — пусть бот напишет
+    if(!prev.paused&&prev.endAt<=Date.now()+1500&&away())return; // закончилась, пока человек не смотрел, — пусть бот напишет
     post({action:'cancel',sid:prev.sid});
   }
   var prevRun=null;
@@ -1066,7 +1068,7 @@ resume();sync();setInterval(()=>{if(!document.hidden)sync()},60000);
   check();
   setInterval(check,1500);
   document.addEventListener('visibilitychange',check);
-  try{tg.onEvent('activated',check);tg.onEvent('deactivated',check)}catch(e){}
+  try{tg.onEvent('activated',function(){inactive=false;check()});tg.onEvent('deactivated',function(){inactive=true;check()})}catch(e){}
 })();
 </script>
 <!-- /TG-NOTIFY -->
