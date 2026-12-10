@@ -1016,5 +1016,59 @@ resume();sync();setInterval(()=>{if(!document.hidden)sync()},60000);
 })();
 </script>
 <!-- /TG-GATE -->
+<!-- TG-NOTIFY: сообщение от бота «Сессия закончилась», если «Фокус» свёрнут или закрыт (только Telegram; в веб-версию не переносить) -->
+<script>
+/* Следит за идущей сессией (S.run) только на чтение — через localStorage['focus-app-v1'],
+   код и данные «Фокуса» не меняет. Сервер: Cloudflare Worker focus-check, POST /notify.
+   Запуск или продолжение → «напиши в конце» (сервер ждёт ещё 20 с после конца).
+   Пауза, сброс, пропуск → «отмена». Сессия закончилась при открытом экране → «отмена»
+   (звонок уже прозвучал); при свёрнутом — ничего не делаем, бот напишет. */
+(function(){
+  var tg; try{tg=window.Telegram&&window.Telegram.WebApp}catch(e){}
+  if(!tg||!tg.initData)return;
+  var API='https://focus-check.goshahock77.workers.dev/notify', KEY='focus-app-v1', ASK='focus-notify-v1';
+  var last=null, writeOK=null;
+  try{var u=tg.initDataUnsafe&&tg.initDataUnsafe.user;writeOK=!!(u&&u.allows_write_to_pm)}catch(e){}
+
+  function run(){
+    try{var r=(JSON.parse(localStorage.getItem(KEY)||'{}')||{}).run;
+      if(r&&typeof r.sid==='string'&&r.mode)return {sid:r.sid,mode:r.mode,endAt:+r.endAt||0,paused:!!r.paused}}catch(e){}
+    return null;
+  }
+  var keyOf=function(r){return !r?'-':r.paused?'p:'+r.sid:'r:'+r.sid+':'+r.mode+':'+r.endAt};
+
+  function post(body){
+    body.initData=tg.initData;
+    try{fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify(body),keepalive:true}).catch(function(){})}catch(e){}
+  }
+
+  // Разрешение писать в чат: спрашиваем один раз, только если его ещё нет.
+  function withWrite(cb){
+    if(writeOK)return cb();
+    var asked=null;try{asked=localStorage.getItem(ASK)}catch(e){}
+    if(asked==='no')return;
+    if(asked==='yes'){writeOK=true;return cb()}
+    if(!tg.requestWriteAccess||!(tg.isVersionAtLeast&&tg.isVersionAtLeast('6.9'))){return cb()}
+    try{tg.requestWriteAccess(function(ok){try{localStorage.setItem(ASK,ok?'yes':'no')}catch(e){}if(ok){writeOK=true;cb()}})}catch(e){cb()}
+  }
+
+  function check(){
+    var r=run(), k=keyOf(r);
+    if(k===last)return;
+    var prev=last===null?null:prevRun; last=k; prevRun=r;
+    if(r&&!r.paused&&r.endAt>Date.now()){withWrite(function(){post({action:'set',sid:r.sid,mode:r.mode,endAt:r.endAt})});return}
+    if(!prev||prev.paused||prev.sid===(r&&r.sid)&&r&&!r.paused)return;
+    if(!prev.paused&&prev.endAt<=Date.now()+1500&&document.hidden)return; // закончилась в фоне — пусть бот напишет
+    post({action:'cancel',sid:prev.sid});
+  }
+  var prevRun=null;
+
+  check();
+  setInterval(check,1500);
+  document.addEventListener('visibilitychange',check);
+  try{tg.onEvent('activated',check);tg.onEvent('deactivated',check)}catch(e){}
+})();
+</script>
+<!-- /TG-NOTIFY -->
 </body>
 </html>
