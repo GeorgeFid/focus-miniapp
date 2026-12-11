@@ -1072,5 +1072,164 @@ resume();sync();setInterval(()=>{if(!document.hidden)sync()},60000);
 })();
 </script>
 <!-- /TG-NOTIFY -->
+<!-- TG-SHARE: «Поделиться городом» — открытка в историю, в чат или в галерею (только Telegram; в веб-версию не переносить) -->
+<style>
+#shareCity{display:flex;align-items:center;justify-content:center;gap:8px;margin:14px auto 0;min-height:48px;padding:0 22px;border:0;border-radius:24px;
+  background:#ffc24b;color:#1b1405;font:700 15px/1 Manrope,system-ui,sans-serif;cursor:pointer;box-shadow:0 0 24px rgba(255,194,75,.3)}
+#shareCity:disabled{opacity:.6}
+#shareSheet{position:fixed;inset:0;z-index:9000;display:flex;align-items:flex-end;justify-content:center;background:rgba(4,6,14,.72);color-scheme:dark}
+#shareSheet .ss-box{width:100%;max-width:440px;max-height:100%;overflow:auto;padding:18px 18px calc(18px + env(safe-area-inset-bottom));
+  background:linear-gradient(#111737,#0b0f27);border-radius:22px 22px 0 0;color:#eef0fa;font:15px/1.5 Manrope,system-ui,sans-serif;text-align:center}
+#shareSheet h2{font:600 18px/1.3 Unbounded,sans-serif;margin:2px 0 12px}
+#shareSheet img{display:block;width:auto;max-width:100%;height:min(46vh,420px);margin:0 auto 14px;border-radius:14px;box-shadow:0 8px 40px rgba(0,0,0,.5)}
+#shareSheet .ss-btns{display:grid;gap:9px}
+#shareSheet button{min-height:50px;border-radius:15px;border:0;font:700 15px/1 Manrope,system-ui,sans-serif;cursor:pointer}
+#shareSheet .ss-main{background:#ffc24b;color:#1b1405}
+#shareSheet .ss-alt{background:transparent;color:#8fb3ff;border:1.5px solid rgba(143,179,255,.5)}
+#shareSheet .ss-close{background:transparent;color:#8f99c2;min-height:40px}
+#shareSheet button:disabled{opacity:.55}
+#shareSheet .ss-msg{min-height:1.5em;margin:10px 0 0;font-size:13px;color:#ffe2a0}
+</style>
+<script>
+/* Кнопка «Поделиться городом» на вкладке «Город».
+   Снимок 3D-города берётся с экрана (в кадре сразу после отрисовки), из него собирается открытка 1080×1920.
+   Сервер focus-check хранит её неделю и готовит сообщение для shareMessage. Данные «Фокуса» — только чтение. */
+(function(){
+  var tg; try{tg=window.Telegram&&window.Telegram.WebApp}catch(e){}
+  if(!tg||!tg.initData)return;
+  var API='https://focus-check.goshahock77.workers.dev/share', BOT='focus_city_bot', W=1080, H=1920;
+  var ver=function(v){try{return tg.isVersionAtLeast(v)}catch(e){return false}};
+
+  function data(){try{return JSON.parse(localStorage.getItem('focus-app-v1')||'{}')||{}}catch(e){return {}}}
+  function words(n,a,b,c){var x=Math.abs(n)%100,y=x%10;return x>10&&x<20?c:y>1&&y<5?b:y===1?a:c}
+  function toast(m){var t=document.getElementById('toast');if(!t)return;t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(function(){t.classList.remove('on')},2600)}
+  function hap(k){try{tg.HapticFeedback.notificationOccurred(k)}catch(e){}}
+
+  // Снимок канваса города: в requestAnimationFrame — сразу после того, как «Фокус» отрисовал кадр.
+  function snap(){
+    return new Promise(function(res){
+      var cv=document.querySelector('#city canvas');
+      if(!cv||!cv.width||!cv.height)return res(null);
+      requestAnimationFrame(function(){
+        try{
+          var c=document.createElement('canvas');c.width=cv.width;c.height=cv.height;
+          var x=c.getContext('2d');x.drawImage(cv,0,0);
+          var px=x.getImageData(0,0,c.width,c.height).data,lit=0;
+          for(var i=0;i<px.length;i+=4*97)if(px[i]+px[i+1]+px[i+2]>30)lit++;
+          res(lit>5?c:null);
+        }catch(e){res(null)}
+      });
+    });
+  }
+
+  function rr(x,X,Y,w,h,r){x.beginPath();x.moveTo(X+r,Y);x.arcTo(X+w,Y,X+w,Y+h,r);x.arcTo(X+w,Y+h,X,Y+h,r);x.arcTo(X,Y+h,X,Y,r);x.arcTo(X,Y,X+w,Y,r);x.closePath()}
+
+  // Если снимка нет — простая ночная улица с горящими окнами.
+  function fallbackCity(x,Y,h,lit){
+    var r=function(s){return function(){s=(s*16807)%2147483647;return s/2147483647}}(7),k=0;
+    for(var X=-20;X<W;){var w=110+r()*90,fl=5+Math.floor(r()*12),bh=fl*44+40;
+      x.fillStyle='#0d1230';x.fillRect(X,Y+h-bh,w,bh);
+      for(var f=0;f<fl;f++)for(var c=0;c<3;c++){var on=k++<lit;x.fillStyle=on?['#ffc24b','#ffd77a','#ffb03a'][k%3]:'#1c2450';
+        if(on){x.shadowColor='#ffc24b';x.shadowBlur=14}x.fillRect(X+18+c*((w-36)/3),Y+h-bh+24+f*44,20,24);x.shadowBlur=0}
+      X+=w+12}
+  }
+
+  async function card(shot){
+    try{await Promise.all([document.fonts.load('700 120px Unbounded'),document.fonts.load('600 40px Unbounded'),document.fonts.load('800 30px Manrope'),document.fonts.load('600 30px Manrope')])}catch(e){}
+    var S=data(),city=Array.isArray(S.city)?S.city:[],n=city.length,min=0,days={};
+    city.forEach(function(w){min+=+w.m||0;if(w.d)days[w.d]=1});
+    var hours=Math.round(min/60),nd=Object.keys(days).length;
+    var c=document.createElement('canvas');c.width=W;c.height=H;var x=c.getContext('2d');
+    var g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#070a16');g.addColorStop(.55,'#111737');g.addColorStop(1,'#1b2147');x.fillStyle=g;x.fillRect(0,0,W,H);
+    var r=function(s){return function(){s=(s*16807)%2147483647;return s/2147483647}}(11);
+    for(var i=0;i<90;i++){x.globalAlpha=.25+r()*.6;x.fillStyle='#dfe8ff';x.beginPath();x.arc(r()*W,r()*620,.8+r()*1.8,0,7);x.fill()}x.globalAlpha=1;
+    // город
+    var cy=700,ch=760,lay=document.createElement('canvas');lay.width=W;lay.height=ch;var y=lay.getContext('2d');
+    if(shot){var s=Math.max(W/shot.width,ch/shot.height),sw=W/s,sh=ch/s;
+      y.drawImage(shot,(shot.width-sw)/2,(shot.height-sh)/2,sw,sh,0,0,W,ch)}
+    else fallbackCity(y,0,ch,Math.min(n,120));
+    // плавно растворяем верх и низ снимка в ночное небо открытки
+    var m=y.createLinearGradient(0,0,0,ch);m.addColorStop(0,'rgba(0,0,0,0)');m.addColorStop(.24,'#000');m.addColorStop(.72,'#000');m.addColorStop(1,'rgba(0,0,0,0)');
+    y.globalCompositeOperation='destination-in';y.fillStyle=m;y.fillRect(0,0,W,ch);
+    x.drawImage(lay,0,cy);
+    // текст
+    x.textAlign='center';x.textBaseline='alphabetic';
+    x.fillStyle='#ffc24b';x.font='800 34px Manrope, sans-serif';try{x.letterSpacing='8px'}catch(e){}
+    x.fillText('МОЙ ГОРОД ФОКУСА',W/2,300);try{x.letterSpacing='0px'}catch(e){}
+    x.shadowColor='rgba(255,194,75,.55)';x.shadowBlur=60;x.fillStyle='#f4f1ea';x.font='700 '+(n>=10000?150:n>=1000?180:210)+'px Unbounded, sans-serif';
+    x.fillText(String(n),W/2,520);x.shadowBlur=0;
+    x.fillStyle='#ffd77a';x.font='600 52px Unbounded, sans-serif';x.fillText(words(n,'окно зажглось','окна зажглись','окон зажглось'),W/2,610);
+    x.fillStyle='#b9c4ea';x.font='600 40px Manrope, sans-serif';
+    var sub=hours>0?'≈ '+hours+' '+words(hours,'час','часа','часов')+' в фокусе':'Каждое окно — доведённая сессия';
+    if(nd>1)sub+=' · '+nd+' '+words(nd,'день','дня','дней');
+    x.fillText(sub,W/2,1530);
+    x.font='700 38px Manrope, sans-serif';var t='Построй свой город → @'+BOT,tw=x.measureText(t).width+80;
+    rr(x,(W-tw)/2,1588,tw,86,43);x.fillStyle='rgba(255,194,75,.14)';x.fill();x.strokeStyle='rgba(255,194,75,.6)';x.lineWidth=2;x.stroke();
+    x.fillStyle='#ffc24b';x.fillText(t,W/2,1644);
+    x.fillStyle='#6f79a6';x.font='600 28px Manrope, sans-serif';x.fillText('канал «Ночная смена» · t.me/nochnaya_smena_dev',W/2,1730);
+    return {canvas:c,n:n};
+  }
+
+  var sheet=null, job=null;
+  function close(){if(sheet){sheet.remove();sheet=null;document.documentElement.style.overflow='';window.removeEventListener('keydown',keys,true)}}
+  // Пока открыто окно «Поделиться», горячие клавиши «Фокуса» не срабатывают; Esc закрывает окно.
+  function keys(e){if(!sheet)return;if(e.key==='Escape')close();e.stopImmediatePropagation()}
+  function say(m){if(sheet)sheet.querySelector('.ss-msg').textContent=m}
+
+  function upload(c,n){
+    var b64=c.toDataURL('image/jpeg',.86).split(',')[1];
+    return fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({initData:tg.initData,image:b64,windows:n})})
+      .then(function(r){return r.json().then(function(j){return r.ok?j:Promise.reject(j)})});
+  }
+
+  async function open(){
+    var btn=document.getElementById('shareCity');btn.disabled=true;
+    try{
+      var shot=await snap(), made=await card(shot);
+      sheet=document.createElement('div');sheet.id='shareSheet';sheet.setAttribute('role','dialog');sheet.setAttribute('aria-modal','true');sheet.setAttribute('aria-label','Поделиться городом');
+      var story=!!tg.shareToStory&&ver('7.8'), chat=!!tg.shareMessage&&ver('8.0'), dl=!!tg.downloadFile&&ver('8.0');
+      sheet.innerHTML='<div class="ss-box"><h2>Поделиться городом</h2><img alt="Открытка с вашим городом"><div class="ss-btns">'+
+        (story?'<button type="button" class="ss-main" data-a="story">В историю</button>':'')+
+        (chat?'<button type="button" class="'+(story?'ss-alt':'ss-main')+'" data-a="chat">Отправить в чат</button>':'')+
+        (dl?'<button type="button" class="ss-alt" data-a="dl">Сохранить картинку</button>':'')+
+        '<button type="button" class="ss-close" data-a="close">Закрыть</button></div><p class="ss-msg" role="status" aria-live="polite"></p></div>';
+      sheet.querySelector('img').src=made.canvas.toDataURL('image/jpeg',.8);
+      if(!story&&!chat&&!dl)say('Обновите Telegram, чтобы делиться прямо из приложения.');
+      document.body.appendChild(sheet);document.documentElement.style.overflow='hidden';window.addEventListener('keydown',keys,true);
+      sheet.addEventListener('click',function(e){if(e.target===sheet)close()});
+      job=upload(made.canvas,made.n);job.catch(function(){});
+      sheet.querySelectorAll('button').forEach(function(b){b.onclick=function(){act(b.dataset.a,made.n,b)}});
+    }catch(e){toast('Не получилось собрать открытку')}
+    btn.disabled=false;
+  }
+
+  async function act(a,n,b){
+    if(a==='close')return close();
+    b.disabled=true;say('Готовлю…');
+    var r;try{r=await job}catch(e){b.disabled=false;say(e&&e.error==='too_many'?'На сегодня хватит открыток — попробуйте завтра.':'Не получилось загрузить открытку. Проверьте интернет.');return}
+    b.disabled=false;say('');
+    try{
+      if(a==='story'){
+        var p={text:'Мой город фокуса: '+n+' '+words(n,'окно','окна','окон')+' ✦ @'+BOT};
+        try{if(tg.initDataUnsafe.user.is_premium)p.widget_link={url:'https://t.me/'+BOT+'?startapp',name:'Фокус'}}catch(e){}
+        tg.shareToStory(r.url,p);close();
+      }else if(a==='chat'){
+        if(!r.msg_id){say('Telegram пока не даёт отправить в чат. Попробуйте «В историю» или «Сохранить».');return}
+        tg.shareMessage(r.msg_id,function(sent){if(sent){hap('success');toast('Отправлено ✦');close()}});
+      }else if(a==='dl'){
+        tg.downloadFile({url:r.url+'?dl=1',file_name:'focus-city.jpg'},function(ok){if(ok){toast('Сохраняю картинку…');close()}});
+      }
+    }catch(e){say('Telegram не открыл окно. Обновите приложение и попробуйте ещё раз.')}
+  }
+
+  function addButton(){
+    var tip=document.getElementById('cityTip');if(!tip||document.getElementById('shareCity'))return;
+    var b=document.createElement('button');b.type='button';b.id='shareCity';b.textContent='✦ Поделиться городом';b.onclick=open;
+    tip.parentNode.insertBefore(b,tip.nextSibling);
+  }
+  addButton();
+})();
+</script>
+<!-- /TG-SHARE -->
 </body>
 </html>
